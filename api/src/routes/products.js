@@ -3,208 +3,107 @@ import { supabase } from '../config/supabase.js';
 
 const router = express.Router();
 
-// Mock data fallback (used if Supabase is not configured)
-const MOCK_PRODUCTS = [
-  {
-    id: 'prod-1',
-    name: 'Oatly Oat Milk',
-    brand: 'Oatly',
-    category: 'Dairy Alternative',
-    image_url: 'https://via.placeholder.com/300x300?text=Oatly+Oat+Milk',
-    calories: 140,
-    protein_g: 3.0,
-    sugar_g: 7.0,
-    fiber_g: 2.0,
-    sodium_mg: 105,
-    ingredients: 'Water, oats (10%), rapeseed oil, calcium, vitamin D2, vitamin B12, sea salt.',
-    allergens: []
-  },
-  {
-    id: 'prod-2',
-    name: 'Silk Almond Milk',
-    brand: 'Silk',
-    category: 'Dairy Alternative',
-    image_url: 'https://via.placeholder.com/300x300?text=Silk+Almond+Milk',
-    calories: 60,
-    protein_g: 1.0,
-    sugar_g: 0.0,
-    fiber_g: 1.0,
-    sodium_mg: 170,
-    ingredients: 'Almondmilk (filtered water, almonds), sea salt, gellan gum, locust bean gum, sunflower lecithin, natural flavor, vitamin A palmitate, vitamin D2, d-alpha-tocopherol (vitamin E).',
-    allergens: ['tree nuts']
-  },
-  {
-    id: 'prod-3',
-    name: 'Nature Valley Protein Granola',
-    brand: 'Nature Valley',
-    category: 'Breakfast',
-    image_url: 'https://via.placeholder.com/300x300?text=Nature+Valley+Protein',
-    calories: 190,
-    protein_g: 10.0,
-    sugar_g: 6.0,
-    fiber_g: 3.0,
-    sodium_mg: 95,
-    ingredients: 'Whole grain oats, sugar, soy protein isolate, palm oil, honey, crisp rice (rice flour, sugar, malt syrup, salt), almonds, sea salt, vitamin E (mixed tocopherols) added to preserve freshness.',
-    allergens: ['soy', 'tree nuts']
-  },
-  {
-    id: 'prod-4',
-    name: 'Kashi GOLEAN Cereal',
-    brand: 'Kashi',
-    category: 'Breakfast',
-    image_url: 'https://via.placeholder.com/300x300?text=Kashi+GOLEAN',
-    calories: 140,
-    protein_g: 13.0,
-    sugar_g: 9.0,
-    fiber_g: 10.0,
-    sodium_mg: 125,
-    ingredients: 'Whole grain rolled oats, whole grain wheat, soy protein crisps (soy protein isolate, rice flour), sugar, rice, honey, sea salt, molasses.',
-    allergens: ['soy', 'wheat']
-  },
-  {
-    id: 'prod-5',
-    name: "Bob's Red Mill Gluten Free Oats",
-    brand: "Bob's Red Mill",
-    category: 'Grains',
-    image_url: 'https://via.placeholder.com/300x300?text=Bob%27s+Red+Mill+Oats',
-    calories: 150,
-    protein_g: 5.0,
-    sugar_g: 1.0,
-    fiber_g: 4.0,
-    sodium_mg: 0,
-    ingredients: 'Gluten free whole grain rolled oats.',
-    allergens: []
-  }
-];
+const hasExcludedAllergen = (product, excluded) =>
+  (product.allergens || []).some(a => excluded.includes(a.toLowerCase()));
 
-// GET /api/products - Search products by name, filter by allergens
+// GET /api/products?q=&excludeAllergens=
 router.get('/', async (req, res) => {
   try {
+    if (!supabase) {
+      return res.status(503).json({ success: false, error: 'Database not configured' });
+    }
+
     const { q, excludeAllergens } = req.query;
-    const excludedAllergens = excludeAllergens
+    const excluded = excludeAllergens
       ? excludeAllergens.split(',').map(a => a.trim().toLowerCase())
       : [];
 
-    let products = MOCK_PRODUCTS;
-
-    // Filter by search query
+    let query = supabase.from('product_details').select('*');
     if (q) {
-      const query = q.toLowerCase();
-      products = products.filter(p =>
-        p.name.toLowerCase().includes(query) ||
-        p.brand.toLowerCase().includes(query) ||
-        p.category.toLowerCase().includes(query)
+      const term = q.replace(/[*%,()]/g, '');
+      query = query.or(
+        `name.ilike.*${term}*,brand.ilike.*${term}*,category.ilike.*${term}*`
       );
     }
 
-    // Filter by excluded allergens
-    if (excludedAllergens.length > 0) {
-      products = products.filter(p => {
-        return !p.allergens.some(allergen =>
-          excludedAllergens.includes(allergen.toLowerCase())
-        );
-      });
-    }
+    const { data, error } = await query.order('name').limit(50);
+    if (error) throw error;
 
-    res.json({
-      success: true,
-      data: products,
-      count: products.length
-    });
+    const products = excluded.length
+      ? data.filter(p => !hasExcludedAllergen(p, excluded))
+      : data;
+
+    res.json({ success: true, data: products, count: products.length });
   } catch (error) {
     console.error('Error fetching products:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch products'
-    });
+    res.status(500).json({ success: false, error: 'Failed to fetch products' });
   }
 });
 
-// GET /api/products/:id - Get single product details
+// GET /api/products/:id
 router.get('/:id', async (req, res) => {
   try {
-    const { id } = req.params;
-
-    // Validate UUID format (basic check)
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (!uuidRegex.test(id) && !id.startsWith('prod-')) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid product ID format'
-      });
+    if (!supabase) {
+      return res.status(503).json({ success: false, error: 'Database not configured' });
     }
 
-    const product = MOCK_PRODUCTS.find(p => p.id === id);
+    const { data, error } = await supabase
+      .from('product_details')
+      .select('*')
+      .eq('id', req.params.id)
+      .maybeSingle();
 
-    if (!product) {
-      return res.status(404).json({
-        success: false,
-        error: 'Product not found'
-      });
+    if (error) throw error;
+    if (!data) {
+      return res.status(404).json({ success: false, error: 'Product not found' });
     }
-
-    res.json({
-      success: true,
-      data: product
-    });
+    res.json({ success: true, data });
   } catch (error) {
     console.error('Error fetching product:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch product'
-    });
+    res.status(500).json({ success: false, error: 'Failed to fetch product' });
   }
 });
 
-// GET /api/products/:id/alternatives - Get comparable products
+// GET /api/products/:id/alternatives?excludeAllergens=
 router.get('/:id/alternatives', async (req, res) => {
   try {
-    const { id } = req.params;
-    const { excludeAllergens } = req.query;
-
-    const excludedAllergens = excludeAllergens
-      ? excludeAllergens.split(',').map(a => a.trim().toLowerCase())
-      : [];
-
-    const currentProduct = MOCK_PRODUCTS.find(p => p.id === id);
-
-    if (!currentProduct) {
-      return res.status(404).json({
-        success: false,
-        error: 'Product not found'
-      });
+    if (!supabase) {
+      return res.status(503).json({ success: false, error: 'Database not configured' });
     }
 
-    // Find alternatives in same category, excluding current product
-    let alternatives = MOCK_PRODUCTS.filter(p => {
-      if (p.id === id) return false;
-      if (p.category !== currentProduct.category) return false;
+    const { data: current, error: currentError } = await supabase
+      .from('product_details')
+      .select('id, category')
+      .eq('id', req.params.id)
+      .maybeSingle();
 
-      // Filter by excluded allergens
-      if (excludedAllergens.length > 0) {
-        const hasExcludedAllergen = p.allergens.some(allergen =>
-          excludedAllergens.includes(allergen.toLowerCase())
-        );
-        if (hasExcludedAllergen) return false;
-      }
+    if (currentError) throw currentError;
+    if (!current) {
+      return res.status(404).json({ success: false, error: 'Product not found' });
+    }
 
-      return true;
-    });
+    const excluded = req.query.excludeAllergens
+      ? req.query.excludeAllergens.split(',').map(a => a.trim().toLowerCase())
+      : [];
 
-    // Limit to 5 alternatives
-    alternatives = alternatives.slice(0, 5);
+    const { data, error } = await supabase
+      .from('product_details')
+      .select('*')
+      .neq('id', req.params.id)
+      .eq('category', current.category)
+      .order('name')
+      .limit(20);
 
-    res.json({
-      success: true,
-      data: alternatives,
-      count: alternatives.length
-    });
+    if (error) throw error;
+
+    const alternatives = data
+      .filter(p => !hasExcludedAllergen(p, excluded))
+      .slice(0, 5);
+
+    res.json({ success: true, data: alternatives, count: alternatives.length });
   } catch (error) {
     console.error('Error fetching alternatives:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch alternatives'
-    });
+    res.status(500).json({ success: false, error: 'Failed to fetch alternatives' });
   }
 });
 

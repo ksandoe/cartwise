@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ALLERGENS } from '../data/mockData'
 import { useApp } from '../context/AppContext'
@@ -6,13 +6,14 @@ import { getProducts } from '../services/api'
 
 export default function SearchPage() {
   const navigate = useNavigate()
-  const { preferences } = useApp()
+  const { preferences, setExcludedAllergens } = useApp()
   const [searchQuery, setSearchQuery] = useState('')
   const [showDropdown, setShowDropdown] = useState(false)
-  const [selectedAllergensLocal, setSelectedAllergensLocal] = useState([])
   const [products, setProducts] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
+
+  const excludedAllergens = preferences.excludedAllergens
 
   // Fetch products from API
   useEffect(() => {
@@ -20,13 +21,11 @@ export default function SearchPage() {
       setLoading(true)
       setError(null)
       try {
-        const excludeAllergens = [
-          ...preferences.excludedAllergens,
-          ...selectedAllergensLocal
-        ];
         const response = await getProducts({
           q: searchQuery || undefined,
-          excludeAllergens: excludeAllergens.length > 0 ? excludeAllergens.join(',') : undefined
+          excludeAllergens: excludedAllergens.length > 0
+            ? excludedAllergens.join(',')
+            : undefined
         });
         setProducts(response.data || []);
       } catch (err) {
@@ -40,7 +39,7 @@ export default function SearchPage() {
     // Debounce search
     const timeoutId = setTimeout(fetchProducts, 300);
     return () => clearTimeout(timeoutId);
-  }, [searchQuery, preferences.excludedAllergens, selectedAllergensLocal]);
+  }, [searchQuery, excludedAllergens]);
 
   const showRecommendations = showDropdown && searchQuery.trim().length > 0
 
@@ -57,11 +56,10 @@ export default function SearchPage() {
   }
 
   const toggleAllergen = (allergen) => {
-    setSelectedAllergensLocal(prev =>
-      prev.includes(allergen)
-        ? prev.filter(a => a !== allergen)
-        : [...prev, allergen]
-    )
+    const next = excludedAllergens.includes(allergen)
+      ? excludedAllergens.filter(a => a !== allergen)
+      : [...excludedAllergens, allergen]
+    setExcludedAllergens(next)
   }
 
   return (
@@ -85,6 +83,13 @@ export default function SearchPage() {
             />
             <button type="submit" className="search-button">
               Search
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/saved')}
+              className="nav-link-button saved-link-button"
+            >
+              Saved Products
             </button>
           </div>
 
@@ -113,12 +118,13 @@ export default function SearchPage() {
 
       <div className="allergen-filters">
         <h3>Quick Allergen Filters</h3>
+        <p className="filter-note">Selections stay active between searches.</p>
         <div className="allergen-checkboxes">
           {ALLERGENS.map(allergen => (
             <label key={allergen} className="allergen-checkbox">
               <input
                 type="checkbox"
-                checked={selectedAllergensLocal.includes(allergen)}
+                checked={excludedAllergens.includes(allergen)}
                 onChange={() => toggleAllergen(allergen)}
               />
               <span>{allergen}</span>
@@ -129,16 +135,16 @@ export default function SearchPage() {
 
       <div className="quick-links">
         <button
-          onClick={() => navigate('/saved')}
-          className="nav-link-button"
-        >
-          Saved Products
-        </button>
-        <button
           onClick={() => navigate('/priorities')}
           className="nav-link-button"
         >
           Set Priorities
+        </button>
+        <button
+          onClick={() => navigate('/comparison')}
+          className="nav-link-button"
+        >
+          Comparison
         </button>
       </div>
 

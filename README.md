@@ -1,184 +1,119 @@
-# Cartwise
+# CartWise
 
-A mobile-first Progressive Web Application (PWA) for searching, discovering, and comparing products based on personalized user priorities.
+A mobile-first Progressive Web App (PWA) that helps grocery shoppers search for food products, view nutrition and allergen details, discover comparable alternatives, and compare products side by side against their own priorities.
 
-## Description
+**Live app:** `<PASTE AWS AMPLIFY URL HERE>` (e.g. `https://main.xxxxxxxxxxxx.amplifyapp.com`)
+**API base URL:** `<PASTE API GATEWAY URL HERE>` (e.g. `https://xxxxxxxxxx.execute-api.us-east-1.amazonaws.com`)
 
-Cartwise empowers users to make informed product decisions by providing detailed nutrition facts, ingredient lists, and intelligent comparison tools. Users can set personalized priorities (0–10 rating with tie-breaker ranking) to quickly identify products that best match their health and dietary needs.
+## Features
 
-### Key Features
-
-- **Product Search**: Search products by name with real-time suggestions
-- **Product Details**: View comprehensive nutrition facts and full ingredient lists
-- **Discover Alternatives**: Find comparable products based on nutritional profiles
-- **Personalized Priorities**: Set custom priorities with 0–10 ratings and tie-breaker rankings
-- **Side-by-Side Comparison**: Compare multiple products with visual strength indicators
-- **Save/Star Products**: Save favorite products for quick access
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js (v18 or higher)
-- npm or yarn
-- Git
-- Supabase account (for database and authentication)
-
-### Installation
-
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/JR-lab102/cartwise.git
-   cd Cartwise
-   ```
-
-2. **Install dependencies**
-
-   Frontend (Client):
-   ```bash
-   cd client
-   npm install
-   ```
-
-   Backend (API):
-   ```bash
-   cd ../api
-   npm install
-   ```
-
-3. **Set up environment variables**
-
-   Create `.env` files in both `client/` and `api/` directories based on the provided `.env.example` files:
-   ```bash
-   cp client/.env.example client/.env
-   cp api/.env.example api/.env
-   ```
-
-   Configure the following variables:
-   - `VITE_API_URL`: Backend API URL
-   - `SUPABASE_URL`: Your Supabase project URL
-   - `SUPABASE_ANON_KEY`: Your Supabase anonymous key
-   - `DATABASE_URL`: PostgreSQL connection string
-   - `JWT_SECRET`: Secret for JWT token generation
-
-4. **Set up Supabase**
-
-   - Create a new Supabase project at [supabase.com](https://supabase.com)
-   - Run the migration scripts in the `supabase/` directory
-   - Configure row-level security policies
-   - Set up storage buckets for product images
-
-5. **Run the development servers**
-
-   Frontend:
-   ```bash
-   cd client
-   npm run dev
-   ```
-
-   Backend:
-   ```bash
-   cd api
-   npm run dev
-   ```
-
-   The frontend will be available at `http://localhost:5173` and the backend at `http://localhost:3000`.
-
-## Project Structure
-
-```
-Cartwise/
-├── client/              # React PWA frontend application
-│   ├── src/            # Source code
-│   ├── public/         # Static assets
-│   └── package.json    # Frontend dependencies
-├── api/                # Node.js/Express REST API
-│   ├── src/            # API source code
-│   ├── routes/         # API route handlers
-│   └── package.json    # Backend dependencies
-├── supabase/           # Supabase configuration and migrations
-│   ├── migrations/     # Database migration files
-│   ├── functions/      # Database functions
-│   └── seed.sql        # Sample data seeding
-├── docs/               # Project documentation
-│   ├── README.md       # Documentation overview
-│   ├── PRD.md          # Product Requirements Document
-│   ├── TASK_LIST.md    # Detailed engineering task list
-│   └── WORKSPACE_RULES.md  # Team workflow and coding standards
-├── .gitignore          # Git ignore rules
-└── README.md           # This file
-```
-
-### Directory Explanations
-
-- **`/client`**: Contains the React Progressive Web Application built with Vite. Includes all UI components, state management, PWA configuration, and client-side logic.
-
-- **`/api`**: Contains the Node.js/Express REST API. Includes route handlers, middleware, authentication logic, and database integration.
-
-- **`/supabase`**: Contains Supabase-specific configuration, database migration scripts, SQL functions, and seed data for setting up the PostgreSQL database.
-
-- **`/docs`**: Contains all project documentation including requirements, task breakdowns, workflow rules, and technical specifications.
+- **Product Search** — centered search with a live suggestion dropdown
+- **Product Details** — nutrition facts, ordered ingredients, allergen badges, star-to-save beside the product name
+- **Discover Alternatives** — comparable products in the same category, with your allergen exclusions applied
+- **Priorities** — numeric 1–10 importance ratings for the factors you care about; persisted between searches and sessions
+- **Quick Allergen Filters** — allergen exclusions that stay active between searches
+- **Side-by-Side Comparison** — up to 5 products; green highlight for best values, blue highlight for ties, centered allergen row
+- **Saved Products + Buckets** — star products, then organize them into your own named groups (create / rename / delete / assign)
+- **Accounts** — guests get a working anonymous session automatically; create an account (or sign in) to keep saved products and priorities across devices
 
 ## Tech Stack
 
-### Frontend
-- **Framework**: React 18+
-- **Build Tool**: Vite
-- **Type**: Progressive Web Application (PWA)
-- **State Management**: React Context API / Redux (as needed)
-- **UI Components**: Material UI or Tailwind CSS
-- **Styling**: CSS Modules or Tailwind CSS
-- **Testing**: React Testing Library, Jest, Playwright
+| Layer     | Technology |
+|-----------|------------|
+| Frontend  | React 18 + Vite + react-router, deployed on **AWS Amplify** |
+| API       | Node.js + Express, deployed on **AWS Lambda** via the Serverless Framework (`serverless-http`) |
+| Database  | **Supabase** (PostgreSQL), normalized per the project ERD + a `product_details` read view |
+| Auth      | **Supabase Auth** — anonymous sign-in for guests, email/password for accounts |
 
-### Backend
-- **Runtime**: Node.js (v18+)
-- **Framework**: Express
-- **API Type**: REST
-- **Authentication**: JWT (optional, for account features)
-- **Validation**: Joi or Zod
-- **Testing**: Jest, Supertest
+## Architecture
 
-### Database
-- **Database**: Supabase (PostgreSQL)
-- **ORM**: Prisma or Supabase Client
-- **Features**: Real-time subscriptions, Row-level security, Storage
+```
+client/ (React PWA)  ──HTTPS──>  api/ (Express on AWS Lambda)  ──>  Supabase Postgres
+        │                                                            ▲
+        └────────── Supabase Auth (anonymous + email sign-in) ───────┘
+```
 
-### Infrastructure
-- **Frontend Hosting**: Vercel or Netlify
-- **Backend Hosting**: Render, Railway, or Vercel Functions
-- **CI/CD**: GitHub Actions
-- **Monitoring**: Sentry (errors), Analytics (usage)
+- The SPA calls the REST API for all data (`/api/products`, `/api/saved`, `/api/preferences`, `/api/buckets`).
+- The API runs independently of the frontend and the database (Lambda function, also runnable as a local Express server).
+- User-owned rows (`saved_products`, `saved_buckets`, `user_priorities`, `user_allergen_preferences`, `comparisons`) are keyed by `auth.users.id` and protected by row-level security; the API additionally enforces the bearer token's user id.
+- `public.users` profiles are auto-created by the `on_auth_user_created` trigger for both anonymous and email users.
 
-## Documentation
+## Database setup (Supabase)
 
-For detailed project information, refer to the documentation in the `/docs` directory:
+1. Create a project at [supabase.com](https://supabase.com).
+2. In the SQL Editor (or `supabase db push`), run:
+   - `supabase/migrations/001_initial_schema.sql`
+   - `supabase/seed.sql` (14 demo products across 6 categories)
+3. Enable **Authentication → Providers → Anonymous sign-ins** (required for guest sessions).
+4. For a smooth demo, disable **Authentication → Email → Confirm email** (or confirm the demo user's email manually).
+5. Copy your project URL, anon key, and service-role key from **Project Settings → API**.
 
-- **[README.md](docs/README.md)** - Documentation overview and quick links
-- **[PRD.md](docs/PRD.md)** - Product Requirements Document with feature specifications, technical architecture, and timeline
-- **[TASK_LIST.md](docs/TASK_LIST.md)** - Detailed engineering task breakdown for all 9 core user stories with acceptance criteria
-- **[WORKSPACE_RULES.md](docs/WORKSPACE_RULES.md)** - Team workflow guidelines, branching strategy, naming conventions, and coding standards
+## Local development
 
-## Development Workflow
+```bash
+# API (http://localhost:3000)
+cd api
+npm install
+cp .env.example .env      # fill in SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY
+npm run dev
 
-See [WORKSPACE_RULES.md](docs/WORKSPACE_RULES.md) for detailed guidelines on:
-- Branching strategy (`main`, `develop`, `feature/<feature-name>`)
-- Commit message format (Conventional Commits)
-- Naming conventions (camelCase, PascalCase, kebab-case)
-- Pull request process and code review requirements
+# Client (http://localhost:5173)
+cd client
+npm install
+cp .env.example .env      # fill in VITE_API_URL, VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY
+npm run dev
+```
 
-## Contributing
+Smoke test the API: `BASE_URL=http://localhost:3000 bash tests/smoke.sh`
+(pass `TEST_TOKEN=<supabase access token>` to also exercise the authenticated routes).
 
-1. Create a feature branch from `develop`
-2. Make your changes following the workspace rules
-3. Write tests for new features
-4. Create a pull request to `develop`
-5. Ensure at least one team member reviews and approves
-6. Merge after approval
+## Deployment
 
-## License
+### API → AWS Lambda (Serverless Framework)
 
-TBD
+```bash
+cd api
+export SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=...   # or use a .env the CLI can read
+npm install
+npx serverless deploy          # prints the API Gateway URL
+```
 
-## Support
+Set `VITE_API_URL` in `client/.env` to the printed URL, then rebuild the client.
 
-For questions or issues, please refer to the project documentation or contact the development team.
+### Client → AWS Amplify
+
+1. Push this repo to GitHub.
+2. Amplify console → **New app → Host web app** → connect the repo. The included `amplify.yml` builds `client/` and publishes `client/dist`.
+3. Add `VITE_API_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` under **Environment variables** (Amplify injects them at build time) and trigger a rebuild.
+
+## Demo instructions
+
+- **Guest use:** open the app — an anonymous session is created automatically. Search `milk`, open a product, star it, add it to a comparison, set priorities, create a bucket.
+- **Create an account:** Sign in → enter an email + password → **Create Account** (the guest session converts, keeping your saved items). Suggested demo user: `demo@cartwise.app` / any 6+ character password.
+- **What to verify:** quick allergen filters persist between searches; comparison shows green best-value cells and blue tie cells; saved products can be assigned to buckets; products data comes from Supabase, not mock files.
+
+## Known issues / incomplete
+
+- Product images are placeholder URLs (`via.placeholder.com`).
+- Comparison history is stored in `comparisons`/`comparison_products` but there is no history screen yet.
+- Priority tie-breaker ranks are assigned automatically by importance value; a manual drag-to-reorder UI is not implemented (spec item still open).
+- `db/` contains the earlier Specification 2.0 scripts for reference; `supabase/migrations/` + `supabase/seed.sql` are the canonical Level 3 schema.
+
+## Repository layout
+
+```
+cartwise/
+├── client/              # React PWA frontend (deployed to AWS Amplify)
+├── api/                 # Express REST API (deployed to AWS Lambda via Serverless)
+│   ├── src/routes/      # products, saved, preferences, buckets
+│   ├── src/middleware/  # auth (Supabase bearer token)
+│   ├── src/handler.js   # Lambda entry (serverless-http)
+│   └── serverless.yml
+├── supabase/
+│   ├── migrations/      # 001_initial_schema.sql (canonical Level 3 schema)
+│   └── seed.sql         # demo products/brands/allergens
+├── db/                  # legacy Spec 2.0 SQL (superseded, kept for reference)
+├── tests/smoke.sh       # API smoke test
+├── amplify.yml          # Amplify build config for client/
+└── docs/                # PRD, task list, workspace rules
+```

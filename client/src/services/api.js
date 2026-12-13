@@ -1,4 +1,6 @@
-const API_BASE_URL = 'http://localhost:3000/api';
+import { supabase } from './supabase'
+
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3000') + '/api';
 
 // Convert snake_case to camelCase
 function toCamelCase(obj) {
@@ -16,65 +18,46 @@ function toCamelCase(obj) {
   return obj;
 }
 
-export async function apiGet(endpoint) {
-  const response = await fetch(`${API_BASE_URL}${endpoint}`);
-  const data = await response.json();
+async function authHeader() {
+  if (!supabase) return {};
+  const { data } = await supabase.auth.getSession();
+  const token = data?.session?.access_token;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+async function request(endpoint, options = {}) {
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(await authHeader()),
+    ...(options.headers || {}),
+  };
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, { ...options, headers });
+  const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
     throw new Error(data.error || 'API request failed');
   }
-
   return toCamelCase(data);
+}
+
+export async function apiGet(endpoint) {
+  return request(endpoint);
 }
 
 export async function apiPost(endpoint, body) {
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(data.error || 'API request failed');
-  }
-
-  return toCamelCase(data);
+  return request(endpoint, { method: 'POST', body: JSON.stringify(body) });
 }
 
 export async function apiPut(endpoint, body) {
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
+  return request(endpoint, { method: 'PUT', body: JSON.stringify(body) });
+}
 
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(data.error || 'API request failed');
-  }
-
-  return toCamelCase(data);
+export async function apiPatch(endpoint, body) {
+  return request(endpoint, { method: 'PATCH', body: JSON.stringify(body) });
 }
 
 export async function apiDelete(endpoint) {
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    method: 'DELETE',
-  });
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(data.error || 'API request failed');
-  }
-
-  return toCamelCase(data);
+  return request(endpoint, { method: 'DELETE' });
 }
 
 // Product endpoints
@@ -93,36 +76,61 @@ export async function getProduct(id) {
 
 export async function getProductAlternatives(id, excludeAllergens = []) {
   const query = excludeAllergens.length > 0
-    ? `?excludeAllergens=${excludeAllergens.join(',')}`
+    ? `?excludeAllergens=${encodeURIComponent(excludedAllergens.join(','))}`
     : '';
   return apiGet(`/products/${id}/alternatives${query}`);
 }
 
-// Saved products endpoints
-export async function getSavedProducts(sessionKey) {
-  return apiGet(`/saved?session_key=${sessionKey}`);
+// Saved products endpoints (authenticated)
+export async function getSavedProducts() {
+  return apiGet('/saved');
 }
 
-export async function saveProduct(sessionKey, productId) {
-  return apiPost('/saved', { session_key: sessionKey, product_id: productId });
+export async function saveProduct(productId, bucketId = null) {
+  return apiPost('/saved', { product_id: productId, bucket_id: bucketId });
 }
 
-export async function unsaveProduct(sessionKey, productId) {
-  return apiDelete(`/saved/${productId}?session_key=${sessionKey}`);
+export async function unsaveProduct(productId) {
+  return apiDelete(`/saved/${productId}`);
 }
 
-// Preferences endpoints
+export async function assignSavedToBucket(productId, bucketId) {
+  return apiPatch(`/saved/${productId}`, { bucket_id: bucketId });
+}
+
+// Bucket endpoints (authenticated)
+export async function getBuckets() {
+  return apiGet('/buckets');
+}
+
+export async function createBucket(name) {
+  return apiPost('/buckets', { name });
+}
+
+export async function renameBucket(id, name) {
+  return apiPatch(`/buckets/${id}`, { name });
+}
+
+export async function deleteBucket(id) {
+  return apiDelete(`/buckets/${id}`);
+}
+
+// Preferences endpoints (authenticated)
 export async function getPreferences() {
   return apiGet('/preferences');
 }
 
 export async function updatePreferences(preferences) {
-  return apiPut('/preferences', {
-    priority_factors: preferences.priorityFactors?.map(pf => ({
+  const body = {};
+  if (preferences.priorityFactors !== undefined) {
+    body.priority_factors = preferences.priorityFactors.map(pf => ({
       factor: pf.factor,
       importance: pf.importance,
       rank: pf.rank,
-    })),
-    excluded_allergens: preferences.excludedAllergens,
-  });
+    }));
+  }
+  if (preferences.excludedAllergens !== undefined) {
+    body.excluded_allergens = preferences.excludedAllergens;
+  }
+  return apiPut('/preferences', body);
 }

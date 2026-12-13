@@ -1,12 +1,12 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
-import { getProduct, saveProduct, unsaveProduct } from '../services/api'
+import { getProduct } from '../services/api'
 
 export default function ProductDetailsPage() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { isProductSaved, toggleSavedProduct } = useApp()
+  const { isProductSaved, toggleSavedProduct, addToComparison, comparisonProducts } = useApp()
   const [product, setProduct] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -51,19 +51,10 @@ export default function ProductDetailsPage() {
   }
 
   const isSaved = isProductSaved(product.id)
+  const inComparison = comparisonProducts.some(p => p.id === product.id)
 
-  const handleSaveToggle = async () => {
-    try {
-      const sessionKey = 'session_anon_001' // In production, get from auth
-      if (isSaved) {
-        await unsaveProduct(sessionKey, product.id)
-      } else {
-        await saveProduct(sessionKey, product.id)
-      }
-      toggleSavedProduct(product)
-    } catch (err) {
-      console.error('Error toggling save:', err)
-    }
+  const handleSaveToggle = () => {
+    toggleSavedProduct(product)
   }
 
   const handleDiscoverAlternatives = () => {
@@ -71,7 +62,7 @@ export default function ProductDetailsPage() {
   }
 
   const handleAddToComparison = () => {
-    // Add to comparison logic would go here
+    addToComparison(product)
     navigate('/comparison')
   }
 
@@ -80,8 +71,6 @@ export default function ProductDetailsPage() {
       <button onClick={() => navigate('/')} className="back-button">
         ← Back to Search
       </button>
-
-      <h1>Product Details</h1>
 
       <div className="product-details-container">
         <div className="product-image-section">
@@ -93,9 +82,21 @@ export default function ProductDetailsPage() {
         </div>
 
         <div className="product-info-section">
-          <h2>{product.name}</h2>
+          <div className="product-title-row">
+            <h2>{product.name}</h2>
+            <button
+              onClick={handleSaveToggle}
+              className={`star-button ${isSaved ? 'saved' : ''}`}
+              title={isSaved ? 'Remove from saved' : 'Save product'}
+            >
+              {isSaved ? '★' : '☆'}
+            </button>
+          </div>
           <p className="product-brand-detail">{product.brand}</p>
           <p className="product-category-detail">{product.category}</p>
+          {product.servingSize && (
+            <p className="product-serving">Serving: {product.servingSize}</p>
+          )}
 
           {product.allergens.length > 0 && (
             <div className="allergen-section">
@@ -111,17 +112,15 @@ export default function ProductDetailsPage() {
           )}
 
           <div className="product-actions">
-            <button
-              onClick={handleSaveToggle}
-              className={`save-button ${isSaved ? 'saved' : ''}`}
-            >
-              {isSaved ? '★ Saved' : '☆ Save'}
-            </button>
             <button onClick={handleDiscoverAlternatives} className="discover-button">
               Discover Alternatives
             </button>
-            <button onClick={handleAddToComparison} className="compare-button">
-              Add to Comparison
+            <button
+              onClick={handleAddToComparison}
+              className="compare-button"
+              disabled={inComparison}
+            >
+              {inComparison ? 'In Comparison' : 'Add to Comparison'}
             </button>
           </div>
         </div>
@@ -137,6 +136,10 @@ export default function ProductDetailsPage() {
           <div className="nutrition-row">
             <span className="nutrition-label">Protein</span>
             <span className="nutrition-value">{product.proteinG}g</span>
+          </div>
+          <div className="nutrition-row">
+            <span className="nutrition-label">Carbohydrates</span>
+            <span className="nutrition-value">{product.carbohydratesG ?? '—'}g</span>
           </div>
           <div className="nutrition-row">
             <span className="nutrition-label">Sugar</span>
@@ -155,7 +158,7 @@ export default function ProductDetailsPage() {
 
       <div className="ingredients-section">
         <h2>Ingredients</h2>
-        <p className="ingredients-text">{product.ingredients}</p>
+        <p className="ingredients-text">{product.ingredients || 'No ingredient data available.'}</p>
       </div>
     </div>
   )

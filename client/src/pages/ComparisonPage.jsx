@@ -104,14 +104,13 @@ export default function ComparisonPage() {
     return best
   }, [scoredProducts])
 
-  const isBestValue = (attr, value) => {
+  // 'highlight-tie' when several products share the best value (blue),
+  // 'highlight-green' when a single product holds it.
+  const cellClass = (attr, value) => {
     const best = bestValues[attr]
-    if (best === undefined) return false
-
-    if (['calories', 'sugarG', 'sodiumMg'].includes(attr)) {
-      return value === best
-    }
-    return value === best
+    if (best === undefined || value !== best) return ''
+    const tiedCount = scoredProducts.filter(p => p[attr] === best).length
+    return tiedCount > 1 ? 'highlight-tie' : 'highlight-green'
   }
 
   if (loading) {
@@ -188,7 +187,7 @@ export default function ComparisonPage() {
               {scoredProducts.map(product => (
                 <td
                   key={product.id}
-                  className={isBestValue('calories', product.calories) ? 'highlight-green' : ''}
+                  className={cellClass('calories', product.calories)}
                 >
                   {product.calories}
                 </td>
@@ -199,7 +198,7 @@ export default function ComparisonPage() {
               {scoredProducts.map(product => (
                 <td
                   key={product.id}
-                  className={isBestValue('proteinG', product.proteinG) ? 'highlight-green' : ''}
+                  className={cellClass('proteinG', product.proteinG)}
                 >
                   {product.proteinG}
                 </td>
@@ -210,7 +209,7 @@ export default function ComparisonPage() {
               {scoredProducts.map(product => (
                 <td
                   key={product.id}
-                  className={isBestValue('sugarG', product.sugarG) ? 'highlight-green' : ''}
+                  className={cellClass('sugarG', product.sugarG)}
                 >
                   {product.sugarG}
                 </td>
@@ -221,7 +220,7 @@ export default function ComparisonPage() {
               {scoredProducts.map(product => (
                 <td
                   key={product.id}
-                  className={isBestValue('fiberG', product.fiberG) ? 'highlight-green' : ''}
+                  className={cellClass('fiberG', product.fiberG)}
                 >
                   {product.fiberG}
                 </td>
@@ -232,7 +231,7 @@ export default function ComparisonPage() {
               {scoredProducts.map(product => (
                 <td
                   key={product.id}
-                  className={isBestValue('sodiumMg', product.sodiumMg) ? 'highlight-green' : ''}
+                  className={cellClass('sodiumMg', product.sodiumMg)}
                 >
                   {product.sodiumMg}
                 </td>
@@ -241,9 +240,9 @@ export default function ComparisonPage() {
             <tr>
               <td className="attribute-label">Allergens</td>
               {scoredProducts.map(product => (
-                <td key={product.id}>
+                <td key={product.id} className="allergen-comparison-cell">
                   {product.allergens.length > 0 ? (
-                    <div className="allergen-badges">
+                    <div className="allergen-badges allergen-badges-centered">
                       {product.allergens.map(a => (
                         <span key={a} className="allergen-badge">{a}</span>
                       ))}
@@ -268,6 +267,8 @@ export default function ComparisonPage() {
         <p>
           <span className="highlight-green-sample">Green highlight</span> indicates the best value
           for that attribute among compared products.
+          <span className="highlight-tie-sample">Blue highlight</span> indicates a tie for the
+          best value.
         </p>
       </div>
 

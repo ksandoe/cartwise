@@ -1,11 +1,19 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useState, useEffect, useCallback } from 'react'
+import { useAuth } from './AuthContext'
+import {
+  getPreferences,
+  updatePreferences,
+  getSavedProducts,
+  saveProduct,
+  unsaveProduct
+} from '../services/api'
 
 const AppContext = createContext()
 
 export function AppProvider({ children }) {
+  const { user, authReady } = useAuth()
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState([])
-  const [selectedAllergens] = useState([])
   const [currentProduct, setCurrentProduct] = useState(null)
   const [savedProducts, setSavedProducts] = useState([])
   const [comparisonProducts, setComparisonProducts] = useState([])
@@ -13,6 +21,28 @@ export function AppProvider({ children }) {
     priorityFactors: [],
     excludedAllergens: []
   })
+
+  // Load persisted preferences and saved products once a session exists
+  // (anonymous guest sessions included).
+  useEffect(() => {
+    if (!authReady || !user) return
+    getPreferences()
+      .then(r => setPreferences({
+        priorityFactors: r.data?.priorityFactors || [],
+        excludedAllergens: r.data?.excludedAllergens || []
+      }))
+      .catch(() => {})
+    refreshSaved()
+  }, [authReady, user?.id])
+
+  const refreshSaved = useCallback(async () => {
+    try {
+      const r = await getSavedProducts()
+      setSavedProducts(r.data.map(row => row.product).filter(Boolean))
+    } catch (err) {
+      console.error('Error loading saved products:', err)
+    }
+  }, [])
 
   const navigateToProduct = (product) => {
     setCurrentProduct(product)
@@ -34,18 +64,32 @@ export function AppProvider({ children }) {
     setComparisonProducts([])
   }
 
-  const toggleSavedProduct = (product) => {
-    setSavedProducts(prev => {
-      const exists = prev.find(p => p.id === product.id)
-      if (exists) {
-        return prev.filter(p => p.id !== product.id)
-      }
-      return [...prev, product]
-    })
-  }
-
   const isProductSaved = (productId) => {
     return savedProducts.some(p => p.id === productId)
+  }
+
+  const toggleSavedProduct = async (product) => {
+    try {
+      if (isProductSaved(product.id)) {
+        await unsaveProduct(product.id)
+      } else {
+        await saveProduct(product.id)
+      }
+    } catch (err) {
+      console.error('Error toggling save:', err)
+      return
+    }
+    await refreshSaved()
+  }
+
+  // Persisted quick allergen filters (survive between searches and sessions)
+  const setExcludedAllergens = async (allergens) => {
+    setPreferences(prev => ({ ...prev, excludedAllergens: allergens }))
+    try {
+      await updatePreferences({ excludedAllergens: allergens })
+    } catch (err) {
+      console.error('Error saving allergen filters:', err)
+    }
   }
 
   return (
@@ -55,13 +99,10 @@ export function AppProvider({ children }) {
         setSearchQuery,
         searchResults,
         setSearchResults,
-        selectedAllergens,
         currentProduct,
         setCurrentProduct,
         savedProducts,
-        setSavedProducts,
         comparisonProducts,
-        setComparisonProducts,
         preferences,
         setPreferences,
         navigateToProduct,
@@ -69,7 +110,9 @@ export function AppProvider({ children }) {
         removeFromComparison,
         clearComparison,
         toggleSavedProduct,
-        isProductSaved
+        isProductSaved,
+        refreshSaved,
+        setExcludedAllergens
       }}
     >
       {children}

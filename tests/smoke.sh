@@ -1,9 +1,17 @@
 #!/bin/bash
 
 # CartWise API Smoke Test
-# Tests basic API endpoints to verify the server is running correctly
+# Tests basic API endpoints to verify the server is running correctly.
+#
+# Usage:
+#   BASE_URL=http://localhost:3000 ./tests/smoke.sh
+#   TEST_TOKEN=<supabase-access-token> ./tests/smoke.sh   # also tests auth routes
+#
+# Product endpoints are public. Saved/preferences/buckets endpoints require a
+# Supabase access token (grab one by signing in, or skip with no TEST_TOKEN).
 
 BASE_URL="${BASE_URL:-http://localhost:3000}"
+TEST_TOKEN="${TEST_TOKEN:-}"
 PASS_COUNT=0
 FAIL_COUNT=0
 
@@ -23,14 +31,15 @@ test_endpoint() {
 
     echo -n "Testing ${method} ${path}... "
 
-    if [ -n "$body" ]; then
-        response=$(curl -s -w "\n%{http_code}" -X "$method" \
-            -H "Content-Type: application/json" \
-            -d "$body" \
-            "$url" 2>/dev/null)
-    else
-        response=$(curl -s -w "\n%{http_code}" -X "$method" "$url" 2>/dev/null)
+    local args=(-s -w "\n%{http_code}" -X "$method" -H "Content-Type: application/json")
+    if [ -n "$TEST_TOKEN" ]; then
+        args+=(-H "Authorization: Bearer ${TEST_TOKEN}")
     fi
+    if [ -n "$body" ]; then
+        args+=(-d "$body")
+    fi
+
+    response=$(curl "${args[@]}" "$url" 2>/dev/null)
 
     # Extract status code (last line)
     status_code=$(echo "$response" | tail -n1)
@@ -48,34 +57,16 @@ test_endpoint() {
     fi
 }
 
-# Function to test GET endpoint
 test_get() {
-    local path="$1"
-    local expected_status="${2:-200}"
-    test_endpoint "GET" "$path" "$expected_status"
+    test_endpoint "GET" "$1" "${2:-200}"
 }
 
-# Function to test POST endpoint
 test_post() {
-    local path="$1"
-    local body="$2"
-    local expected_status="${3:-201}"
-    test_endpoint "POST" "$path" "$expected_status" "$body"
+    test_endpoint "POST" "$1" "$2" "${3:-201}"
 }
 
-# Function to test PUT endpoint
 test_put() {
-    local path="$1"
-    local body="$2"
-    local expected_status="${3:-200}"
-    test_endpoint "PUT" "$path" "$expected_status" "$body"
-}
-
-# Function to test DELETE endpoint
-test_delete() {
-    local path="$1"
-    local expected_status="${2:-200}"
-    test_endpoint "DELETE" "$path" "$expected_status"
+    test_endpoint "PUT" "$1" "$2" "${3:-200}"
 }
 
 echo "=========================================="
@@ -84,36 +75,47 @@ echo "Base URL: $BASE_URL"
 echo "=========================================="
 echo ""
 
-# Test GET endpoints
-
-echo "--- GET Endpoints ---"
-
-# Test 1: Get all products
-test_get "/api/products" 200
-
-# Test 2: Search products with query
-test_get "/api/products?q=oat" 200
-
-# Test 3: Get product by ID
-test_get "/api/products/prod-1" 200
-
-# Test 4: Get product alternatives
-test_get "/api/products/prod-1/alternatives" 200
-
-# Test 5: Get preferences
-test_get "/api/preferences" 200
-
-# Test 6: Get saved products (requires session_key)
-test_get "/api/saved?session_key=test-session" 200
+echo "--- Health ---"
+test_get "/health" 200
 
 echo ""
-echo "--- Write Endpoints ---"
+echo "--- Public product endpoints ---"
+test_get "/api/products" 200
+test_get "/api/products?q=oat" 200
+test_get "/api/products?q=milk&excludeAllergens=dairy" 200
 
-# Test 7: Save a product (POST)
-test_post "/api/saved" '{"session_key":"smoke-test-$(date +%s)","product_id":"prod-1"}' 201
+echo ""
+if [ -n "$TEST_TOKEN" ]; then
+    # Resolve a real product id for the dependent tests
+    PRODUCT_ID=$(curl -s "${BASE_URL}/api/products?q=oat" | python -c "import sys,json;print(json.load(sys.stdin)['data'][0]['id'])" 2>/dev/null)
+    if [ -n "$PRODUCT_ID" ]; then
+        test_get "/api/products/${PRODUCT_ID}" 200
+        test_get "/api/products/${PRODUCT_ID}/alternatives" 200
+    fi
 
-# Test 8: Update preferences (PUT)
-test_put "/api/preferences" '{"priority_factors":[{"factor":"high_protein","importance":8,"rank":1}],"excluded_allergens":["soy"]}' 200
+    echo ""
+    echo "--- Authenticated endpoints ---"
+    test_get "/api/preferences" 200
+    test_put "/api/preferences" '{"priority_factors":[{"factor":"high_protein","importance":8,"rank":1}],"excluded_allergens":["soy"]}' 200
+
+    test_get "/api/saved" 200
+    test_get "/api/buckets" 200
+    test_post "/api/buckets" "{\"name\":\"smoke-test-$(date +%s)\"}" 201
+
+    if [ -n "$PRODUCT_ID" ]; then
+        test_post "/api/saved" "{\"product_id\":\"${PRODUCT_ID}\"}" 201
+        test_endpoint "DELETE" "/api/saved/${PRODUCT_ID}" 200
+    fi
+else
+    echo "(skipped authenticated tests — set TEST_TOKEN to run them)"
+fi
+
+echo ""
+echo "--- Auth enforcement ---"
+unset_token=$TEST_TOKEN; TEST_TOKEN=""
+test_get "/api/saved" 401
+test_get "/api/preferences" 401
+TEST_TOKEN=$unset_token
 
 echo ""
 echo "=========================================="

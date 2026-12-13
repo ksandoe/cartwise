@@ -1,128 +1,117 @@
 import express from 'express';
+import { supabase } from '../config/supabase.js';
+import { requireAuth } from '../middleware/auth.js';
 
 const router = express.Router();
+router.use(requireAuth);
 
-// In-memory storage for saved products (replace with database in production)
-let savedProducts = [];
-
-// GET /api/saved - Get all saved products for a session
+// GET /api/saved - saved products for the signed-in user, joined with details
 router.get('/', async (req, res) => {
   try {
-    const { session_key } = req.query;
+    const { data, error } = await supabase
+      .from('saved_products')
+      .select('id, product_id, bucket_id, saved_at')
+      .eq('user_id', req.user.id)
+      .order('saved_at', { ascending: false });
 
-    if (!session_key) {
-      return res.status(400).json({
-        success: false,
-        error: 'session_key is required'
-      });
+    if (error) throw error;
+
+    // Re-query each product through the flat view for consistent shape
+    const productIds = data.map(r => r.product_id);
+    let detailsById = {};
+    if (productIds.length > 0) {
+      const { data: details, error: dErr } = await supabase
+        .from('product_details')
+        .select('*')
+        .in('id', productIds);
+      if (dErr) throw dErr;
+      detailsById = Object.fromEntries(details.map(d => [d.id, d]));
     }
-
-    const userSavedProducts = savedProducts.filter(sp => sp.session_key === session_key);
 
     res.json({
       success: true,
-      data: userSavedProducts,
-      count: userSavedProducts.length
+      data: data.map(r => ({
+        id: r.id,
+        product_id: r.product_id,
+        bucket_id: r.bucket_id,
+        saved_at: r.saved_at,
+        product: detailsById[r.product_id] || null
+      })),
+      count: data.length
     });
   } catch (error) {
     console.error('Error fetching saved products:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch saved products'
-    });
+    res.status(500).json({ success: false, error: 'Failed to fetch saved products' });
   }
 });
 
-// POST /api/saved - Save a product
+// POST /api/saved { product_id, bucket_id? }
 router.post('/', async (req, res) => {
   try {
-    const { session_key, product_id } = req.body;
-
-    if (!session_key) {
-      return res.status(400).json({
-        success: false,
-        error: 'session_key is required'
-      });
-    }
-
+    const { product_id, bucket_id } = req.body;
     if (!product_id) {
-      return res.status(400).json({
-        success: false,
-        error: 'product_id is required'
-      });
+      return res.status(400).json({ success: false, error: 'product_id is required' });
     }
 
-    // Check if already saved
-    const existing = savedProducts.find(
-      sp => sp.session_key === session_key && sp.product_id === product_id
-    );
+    const { data, error } = await supabase
+      .from('saved_products')
+      .upsert(
+        { user_id: req.user.id, product_id, bucket_id: bucket_id || null },
+        { onConflict: 'user_id,product_id' }
+      )
+      .select()
+      .single();
 
-    if (existing) {
-      return res.status(409).json({
-        success: false,
-        error: 'Product already saved'
-      });
-    }
-
-    const savedProduct = {
-      id: `saved-${Date.now()}`,
-      session_key,
-      product_id,
-      created_at: new Date().toISOString()
-    };
-
-    savedProducts.push(savedProduct);
-
-    res.status(201).json({
-      success: true,
-      data: savedProduct,
-      message: 'Product saved successfully'
-    });
+    if (error) throw error;
+    res.status(201).json({ success: true, data, message: 'Product saved successfully' });
   } catch (error) {
     console.error('Error saving product:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to save product'
-    });
+    res.status(500).json({ success: false, error: 'Failed to save product' });
   }
 });
 
-// DELETE /api/saved/:product_id - Remove a saved product
+// PATCH /api/saved/:product_id { bucket_id } - assign/move to a bucket
+router.patch('/:product_id', async (req, res) => {
+  try {
+    const { bucket_id } = req.body;
+
+    const { data, error } = await supabase
+      .from('saved_products')
+      .update({ bucket_id: bucket_id || null })
+      .eq('user_id', req.user.id)
+      .eq('product_id', req.params.product_id)
+      .select()
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!data) {
+      return res.status(404).json({ success: false, error: 'Saved product not found' });
+    }
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('Error updating saved product:', error);
+    res.status(500).json({ success: false, error: 'Failed to update saved product' });
+  }
+});
+
+// DELETE /api/saved/:product_id
 router.delete('/:product_id', async (req, res) => {
   try {
-    const { product_id } = req.params;
-    const { session_key } = req.query;
+    const { data, error } = await supabase
+      .from('saved_products')
+      .delete()
+      .eq('user_id', req.user.id)
+      .eq('product_id', req.params.product_id)
+      .select();
 
-    if (!session_key) {
-      return res.status(400).json({
-        success: false,
-        error: 'session_key is required'
-      });
+    if (error) throw error;
+    if (!data || data.length === 0) {
+      return res.status(404).json({ success: false, error: 'Saved product not found' });
     }
-
-    const index = savedProducts.findIndex(
-      sp => sp.session_key === session_key && sp.product_id === product_id
-    );
-
-    if (index === -1) {
-      return res.status(404).json({
-        success: false,
-        error: 'Saved product not found'
-      });
-    }
-
-    savedProducts.splice(index, 1);
-
-    res.json({
-      success: true,
-      message: 'Product removed from saved'
-    });
+    res.json({ success: true, message: 'Product removed from saved' });
   } catch (error) {
     console.error('Error removing saved product:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to remove saved product'
-    });
+    res.status(500).json({ success: false, error: 'Failed to remove saved product' });
   }
 });
 

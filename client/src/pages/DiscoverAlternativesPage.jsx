@@ -115,7 +115,7 @@ export default function DiscoverAlternativesPage() {
                 className={`alternative-card ${isSelected(product.id) ? 'selected' : ''}`}
                 onClick={() => canSelectMore && toggleProductSelection(product.id)}
               >
-                <div className="alternative-checkbox">
+                <div className="alternative-checkbox" onClick={(e) => e.stopPropagation()}>
                   <input
                     type="checkbox"
                     checked={isSelected(product.id)}

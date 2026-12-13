@@ -144,6 +144,9 @@ export default function PrioritiesPage() {
 
   return (
     <div className="priorities-page">
+      <button onClick={() => navigate('/')} className="back-button">
+        ← Back to Search
+      </button>
       <h1>Set & Apply Priorities</h1>
 
       <div className="priorities-container">

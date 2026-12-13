@@ -1,91 +1,114 @@
 import express from 'express';
+import { supabase } from '../config/supabase.js';
+import { requireAuth } from '../middleware/auth.js';
 
 const router = express.Router();
+router.use(requireAuth);
 
-// In-memory storage for user preferences (replace with database in production)
-let userPreferences = {
-  priority_factors: [],
-  excluded_allergens: []
-};
-
-// GET /api/preferences - Get user preferences
+// GET /api/preferences -> { priority_factors, excluded_allergens }
 router.get('/', async (req, res) => {
   try {
+    const [priorities, allergenPrefs] = await Promise.all([
+      supabase
+        .from('user_priorities')
+        .select('factor, importance, rank')
+        .eq('user_id', req.user.id)
+        .order('rank'),
+      supabase
+        .from('user_allergen_preferences')
+        .select('allergens(name)')
+        .eq('user_id', req.user.id)
+    ]);
+
+    if (priorities.error) throw priorities.error;
+    if (allergenPrefs.error) throw allergenPrefs.error;
+
     res.json({
       success: true,
-      data: userPreferences
+      data: {
+        priority_factors: priorities.data,
+        excluded_allergens: allergenPrefs.data.map(r => r.allergens.name)
+      }
     });
   } catch (error) {
     console.error('Error fetching preferences:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch preferences'
-    });
+    res.status(500).json({ success: false, error: 'Failed to fetch preferences' });
   }
 });
 
-// PUT /api/preferences - Update user preferences
+// PUT /api/preferences { priority_factors, excluded_allergens }
+// Replaces the user's full preference set.
 router.put('/', async (req, res) => {
   try {
     const { priority_factors, excluded_allergens } = req.body;
 
-    // Validate priority_factors structure
-    if (priority_factors) {
+    if (priority_factors !== undefined) {
       if (!Array.isArray(priority_factors)) {
-        return res.status(400).json({
-          success: false,
-          error: 'priority_factors must be an array'
-        });
+        return res.status(400).json({ success: false, error: 'priority_factors must be an array' });
       }
-
-      // Validate each priority factor
       for (const pf of priority_factors) {
         if (!pf.factor || typeof pf.factor !== 'string') {
-          return res.status(400).json({
-            success: false,
-            error: 'Each priority factor must have a factor name (string)'
-          });
+          return res.status(400).json({ success: false, error: 'Each priority factor must have a factor name (string)' });
         }
-        if (pf.importance === undefined || pf.importance < 1 || pf.importance > 10) {
-          return res.status(400).json({
-            success: false,
-            error: 'Each priority factor importance must be between 1 and 10'
-          });
+        if (!Number.isInteger(pf.importance) || pf.importance < 1 || pf.importance > 10) {
+          return res.status(400).json({ success: false, error: 'Each priority factor importance must be between 1 and 10' });
         }
-        if (pf.rank === undefined || pf.rank < 1) {
-          return res.status(400).json({
-            success: false,
-            error: 'Each priority factor rank must be a positive integer'
-          });
+        if (!Number.isInteger(pf.rank) || pf.rank < 1) {
+          return res.status(400).json({ success: false, error: 'Each priority factor rank must be a positive integer' });
+        }
+      }
+    }
+    if (excluded_allergens !== undefined && !Array.isArray(excluded_allergens)) {
+      return res.status(400).json({ success: false, error: 'excluded_allergens must be an array' });
+    }
+
+    if (priority_factors !== undefined) {
+      const { error: delError } = await supabase
+        .from('user_priorities')
+        .delete()
+        .eq('user_id', req.user.id);
+      if (delError) throw delError;
+
+      if (priority_factors.length > 0) {
+        const { error: insError } = await supabase
+          .from('user_priorities')
+          .insert(priority_factors.map(pf => ({
+            user_id: req.user.id,
+            factor: pf.factor,
+            importance: pf.importance,
+            rank: pf.rank
+          })));
+        if (insError) throw insError;
+      }
+    }
+
+    if (excluded_allergens !== undefined) {
+      const { error: delError } = await supabase
+        .from('user_allergen_preferences')
+        .delete()
+        .eq('user_id', req.user.id);
+      if (delError) throw delError;
+
+      if (excluded_allergens.length > 0) {
+        const { data: allergenRows, error: aError } = await supabase
+          .from('allergens')
+          .select('id, name')
+          .in('name', excluded_allergens);
+        if (aError) throw aError;
+
+        if (allergenRows.length > 0) {
+          const { error: insError } = await supabase
+            .from('user_allergen_preferences')
+            .insert(allergenRows.map(a => ({ user_id: req.user.id, allergen_id: a.id })));
+          if (insError) throw insError;
         }
       }
     }
 
-    // Validate excluded_allergens
-    if (excluded_allergens && !Array.isArray(excluded_allergens)) {
-      return res.status(400).json({
-        success: false,
-        error: 'excluded_allergens must be an array'
-      });
-    }
-
-    // Update preferences
-    userPreferences = {
-      priority_factors: priority_factors || userPreferences.priority_factors,
-      excluded_allergens: excluded_allergens || userPreferences.excluded_allergens
-    };
-
-    res.json({
-      success: true,
-      data: userPreferences,
-      message: 'Preferences updated successfully'
-    });
+    res.json({ success: true, message: 'Preferences updated successfully' });
   } catch (error) {
     console.error('Error updating preferences:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to update preferences'
-    });
+    res.status(500).json({ success: false, error: 'Failed to update preferences' });
   }
 });
 
