@@ -3,7 +3,7 @@
 A mobile-first Progressive Web App (PWA) that helps grocery shoppers search for food products, view nutrition and allergen details, discover comparable alternatives, and compare products side by side against their own priorities.
 
 **Live app:** `<PASTE AWS AMPLIFY URL HERE>` (e.g. `https://main.xxxxxxxxxxxx.amplifyapp.com`)
-**API base URL:** `<PASTE API GATEWAY URL HERE>` (e.g. `https://xxxxxxxxxx.execute-api.us-east-1.amazonaws.com`)
+**API base URL:** `https://gz1ekphrpj.execute-api.us-east-1.amazonaws.com`
 
 ## Features
 
@@ -21,7 +21,7 @@ A mobile-first Progressive Web App (PWA) that helps grocery shoppers search for 
 | Layer     | Technology |
 |-----------|------------|
 | Frontend  | React 18 + Vite + react-router, deployed on **AWS Amplify** |
-| API       | Node.js + Express, deployed on **AWS Lambda** via the Serverless Framework (`serverless-http`) |
+| API       | Node.js + Express, deployed on **AWS Lambda + API Gateway** (`serverless-http`; see `api/deploy.sh`) |
 | Database  | **Supabase** (PostgreSQL), normalized per the project ERD + a `product_details` read view |
 | Auth      | **Supabase Auth** — anonymous sign-in for guests, email/password for accounts |
 
@@ -69,16 +69,17 @@ Smoke test the API: `BASE_URL=http://localhost:3000 bash tests/smoke.sh`
 
 ## Deployment
 
-### API → AWS Lambda (Serverless Framework)
+### API → AWS Lambda + API Gateway
+
+The API runs as Lambda function `cartwise-api-dev-api` (nodejs22.x, `serverless-http` wrapping the Express app) behind HTTP API `gz1ekphrpj`. `api/serverless.yml` documents the Serverless Framework equivalent; the actual deploy on this account uses `api/deploy.sh` (plain AWS CLI, inline zip upload — no S3 deployment bucket needed):
 
 ```bash
 cd api
-export SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=...   # or use a .env the CLI can read
-npm install
-npx serverless deploy          # prints the API Gateway URL
+./deploy.sh            # package + update code/config on the existing function
+./deploy.sh --init     # first-time: create function + API Gateway + stage + invoke permission
 ```
 
-Set `VITE_API_URL` in `client/.env` to the printed URL, then rebuild the client.
+Set `VITE_API_URL` in `client/.env` (and in Amplify → Environment variables) to the API endpoint, then rebuild the client.
 
 ### Client → AWS Amplify
 

@@ -1,9 +1,13 @@
+# Serverless Framework definition kept for reference / accounts with standard
+# deploy permissions. On this AWS account, deploy with ./deploy.sh instead:
+# the deploy IAM user cannot write the S3 deployment bucket CloudFormation needs.
 service: cartwise-api
 frameworkVersion: '3'
+useDotenv: true
 
 provider:
   name: aws
-  runtime: nodejs20.x
+  runtime: nodejs22.x # >=22: @supabase/supabase-js requires native WebSocket
   region: us-east-1
   environment:
     SUPABASE_URL: ${env:SUPABASE_URL}

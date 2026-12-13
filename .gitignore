@@ -10,3 +10,6 @@ coverage/
 .vscode/
 .idea/
 .serverless/
+api/.deploy/
+api/api.zip
+api/out.json
